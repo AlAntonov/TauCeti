@@ -7,8 +7,8 @@ module
 
 public import TauCeti.NumberTheory.Chebotarev.FrobeniusPrimeSet
 public import TauCeti.NumberTheory.NumberField.ArithmeticEquivalence.Basic
-import Mathlib.NumberTheory.LSeries.Injectivity
 import TauCeti.NumberTheory.ArithmeticDirichletSeries.Estimates
+import TauCeti.NumberTheory.ArithmeticDirichletSeries.EulerProduct.ResidueDegrees
 import TauCeti.NumberTheory.Chebotarev.Density.SplittingType
 import TauCeti.NumberTheory.Padics.HeightOneSpectrum.Norm
 
@@ -19,10 +19,11 @@ For subgroups of a single finite Galois group over `ℚ`, equality of the Dedeki
 functions of their fixed fields is equivalent to almost conjugacy
 (`Subgroup.dedekindZeta_eq_iff_almostConjugate`).
 
-In fact, for the converse it suffices to compare the coefficients at unramified rational
-primes. An ideal of prime norm is a prime of residue degree one. Thus the coefficient
-counts the one-cycles of Frobenius on the cosets, and Chebotarev supplies a prime for
-each conjugacy class. The other implication is Gassmann's theorem in
+By `Subgroup.almostConjugate_of_dedekindZetaCoeff_fixedField_eq_on_primes`, equality of
+the coefficients at all but finitely many rational primes already implies almost conjugacy.
+At an unramified prime the coefficient counts the cosets fixed by Frobenius
+(`Subgroup.dedekindZetaCoeff_fixedField_eq_natCard_fixedBy`).
+The other implication is Gassmann's theorem in
 `TauCeti.NumberTheory.NumberField.ArithmeticEquivalence.Basic`.
 
 ## References
@@ -36,53 +37,6 @@ public section
 open Ideal IntermediateField MulAction NumberField
 open IsDedekindDomain (HeightOneSpectrum)
 open scoped NumberField Pointwise
-
-namespace TauCeti
-
-/-- Equal Dedekind zeta functions give equal counts of integral ideals of every norm.
-The zero coefficient is treated separately since the L-series omits it. -/
-theorem dedekindZetaCoeff_eq_of_dedekindZeta_eq {F E : Type*} [Field F] [NumberField F]
-    [Field E] [NumberField E] (h : dedekindZeta F = dedekindZeta E) :
-    dedekindZetaCoeff F = dedekindZetaCoeff E := by
-  have hs : LSeries (fun n ↦ (dedekindZetaCoeff F n : ℂ)) =
-      LSeries (fun n ↦ (dedekindZetaCoeff E n : ℂ)) := by
-    funext s
-    rw [← dedekindZeta_eq_LSeries_dedekindZetaCoeff,
-      ← dedekindZeta_eq_LSeries_dedekindZetaCoeff, h]
-  funext n
-  obtain rfl | hn := eq_or_ne n 0
-  · simp
-  exact Nat.cast_injective
-    ((LSeries_eq_iff_of_abscissaOfAbsConv_lt_top (by simp [← EReal.coe_one])
-      (by simp [← EReal.coe_one])).mp hs n hn)
-
-open scoped Classical in
-/-- The coefficient of the Dedekind zeta function at a rational prime counts the primes of
-residue degree one above it, including when the rational prime ramifies. -/
-theorem dedekindZetaCoeff_eq_count_one_map_inertiaDeg (F : Type*) [Field F] [NumberField F]
-    (v : HeightOneSpectrum (𝓞 ℚ)) :
-    dedekindZetaCoeff F (absNorm v.asIdeal) =
-      ((Finset.univ : Finset (v.asIdeal.primesOver (𝓞 F))).val.map
-        (fun P ↦ P.val.inertiaDeg (𝓞 ℚ))).count 1 := by
-  have hp := Rat.HeightOneSpectrum.prime_absNorm_asIdeal v
-  have hmem {I : Ideal (𝓞 F)} (hI : absNorm I = absNorm v.asIdeal) :
-      I ∈ v.asIdeal.primesOver (𝓞 F) := by
-    have hprime : (absNorm I).Prime := hI.symm ▸ hp
-    have : I.LiesOver (Ideal.span {(absNorm v.asIdeal : ℤ)}) := by
-      rw [← hI]
-      exact Ideal.liesOver_span_absNorm_of_prime hprime
-    exact ⟨Ideal.isPrime_of_irreducible_absNorm hprime,
-      Rat.HeightOneSpectrum.liesOver_of_liesOver_span_absNorm v I⟩
-  rw [dedekindZetaCoeff_eq_ncard, ← Nat.card_coe_set_eq, Multiset.count_map,
-    ← Finset.filter_val, ← Finset.card_def,
-    ← Fintype.card_subtype, ← Nat.card_eq_fintype_card]
-  refine Nat.card_congr ((Equiv.subtypeSubtypeEquivSubtype hmem).symm.trans
-    (Equiv.subtypeEquivRight fun P ↦ ?_))
-  have := P.property.1
-  have := P.property.2
-  rw [← Ideal.absNorm_pow_inertiaDeg v.asIdeal P.val, Nat.pow_eq_self_iff hp.one_lt, eq_comm]
-
-end TauCeti
 
 namespace Subgroup
 
@@ -106,25 +60,26 @@ theorem dedekindZetaCoeff_fixedField_eq_natCard_fixedBy
     Fintype.card_subtype]
   simp [MulAction.mem_fixedBy]
 
-/-- Equality of the prime coefficients of the two fixed fields suffices for almost
-conjugacy. It is enough to compare one prime in each Frobenius class. -/
+/-- If the Dedekind zeta coefficients of the two fixed fields agree at every rational prime
+outside a finite set, then the subgroups are almost conjugate. -/
 theorem almostConjugate_of_dedekindZetaCoeff_fixedField_eq_on_primes
-    (h : ∀ p : ℕ, p.Prime →
+    {s : Set ℕ} (hs : s.Finite) (h : ∀ p : ℕ, p.Prime → p ∉ s →
       dedekindZetaCoeff (fixedField H) p = dedekindZetaCoeff (fixedField K) p) :
     H.AlmostConjugate K := by
   apply almostConjugate_iff_forall_natCard_fixedBy_eq.mpr
   intro σ
-  obtain ⟨v, hv⟩ := (infinite_frobeniusPrimeSet ℚ L (ConjClasses.mk σ)).nonempty
+  obtain ⟨_, ⟨v, hv, rfl⟩, hvs⟩ :=
+    (infinite_image_absNorm_frobeniusPrimeSet_sdiff (ConjClasses.mk σ) hs).nonempty
   rw [← H.dedekindZetaCoeff_fixedField_eq_natCard_fixedBy hv,
     ← K.dedekindZetaCoeff_fixedField_eq_natCard_fixedBy hv]
-  exact h _ (Rat.HeightOneSpectrum.prime_absNorm_asIdeal v)
+  exact h _ (Rat.HeightOneSpectrum.prime_absNorm_asIdeal v) hvs
 
 /-- **Perlis' theorem.** Two subgroups of the Galois group of a Galois number field over
 `ℚ` are almost conjugate exactly when their fixed fields have the same Dedekind zeta function. -/
 theorem dedekindZeta_eq_iff_almostConjugate :
     dedekindZeta (fixedField H) = dedekindZeta (fixedField K) ↔ H.AlmostConjugate K :=
-  ⟨fun h ↦ H.almostConjugate_of_dedekindZetaCoeff_fixedField_eq_on_primes K fun p _ ↦
-    congrFun (dedekindZetaCoeff_eq_of_dedekindZeta_eq h) p,
+  ⟨fun h ↦ H.almostConjugate_of_dedekindZetaCoeff_fixedField_eq_on_primes K
+    Set.finite_empty fun p _ _ ↦ congrFun (dedekindZetaCoeff_eq_of_dedekindZeta_eq h) p,
    fun h ↦ funext (H.dedekindZeta_fixedField_eq_of_almostConjugate K h)⟩
 
 -- Equal subgroups give identical fixed fields and satisfy both sides.
@@ -142,20 +97,12 @@ example (σ : L ≃ₐ[ℚ] L) :
   rw [← map_conj_eq_conj_smul, fixedField_map_conj]
   exact ⟨(fixedField H).equivMap σ.toAlgHom⟩
 
--- Distinct normal subgroups have different zeta functions even when their indices agree.
--- In a quotient group, a translation has a fixed point precisely when it is the identity.
-example [H.Normal] [K.Normal] (hne : H ≠ K) :
+-- A normal subgroup is distinguished from every other subgroup, even of the same index.
+example [H.Normal] (hne : H ≠ K) :
     dedekindZeta (fixedField H) ≠ dedekindZeta (fixedField K) ∧ ¬ H.AlmostConjugate K := by
-  have hmem (N : Subgroup (L ≃ₐ[ℚ] L)) [N.Normal] (σ : L ≃ₐ[ℚ] L) :
-      σ ∈ N ↔ 0 < Nat.card (fixedBy ((L ≃ₐ[ℚ] L) ⧸ N) σ) := by
-    rw [← QuotientGroup.eq_one_iff, Nat.card_pos_iff, and_iff_left (by infer_instance : Finite _)]
-    change _ ↔ Nonempty {x : (L ≃ₐ[ℚ] L) ⧸ N // (σ : (L ≃ₐ[ℚ] L) ⧸ N) * x = x}
-    simp [nonempty_subtype]
-  have hnot : ¬ H.AlmostConjugate K := by
-    intro h
-    apply hne
-    ext σ
-    rw [hmem H, hmem K, almostConjugate_iff_forall_natCard_fixedBy_eq.mp h σ]
+  have hnot : ¬ H.AlmostConjugate K := fun h ↦
+    hne (eq_of_forall_mem_natCard_fixedBy_le fun g _ ↦
+      (almostConjugate_iff_forall_natCard_fixedBy_eq.mp h g).ge)
   exact ⟨mt (dedekindZeta_eq_iff_almostConjugate H K).mp hnot, hnot⟩
 
 end Subgroup
